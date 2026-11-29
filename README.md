@@ -1,7 +1,7 @@
 <div align="center">
   <img src="images/optiPfair.png" alt="optipfair Logo" width="600"/>
   <h1>optipfair</h1>
-  <strong>Structured pruning and knowledge distillation for large language models.</strong>
+  <strong>Shrink large language models without losing what makes them useful.</strong><br/>Structured pruning · Knowledge distillation · Bias analysis
 </div>
 
 <p align="center">
@@ -24,18 +24,71 @@
 >**Companion Library:** OptiPFair is the official open-source implementation for the upcoming Manning book **[Rearchitecting LLMs](https://hubs.la/Q040tvsK0)**. Explore the theory, mechanics, and advanced research behind these algorithms in the [book's repository](https://github.com/peremartra/Rearchitecting-LLMs).
 ---
 
-## The Pipeline
+## Make your LLM smaller. Keep what matters.
 
-OptiPFair gives you a complete, composable workflow to compress a model and recover its performance.
+Big language models are expensive to run. OptiPFair removes the parts of a model that contribute the least, then trains it back to health, so you get a **smaller, faster model that still works**.
 
 ```
-[ Analyze ]  →  [ Prune ]  →  [ Distill ]  →  [ Deploy ]
-  Which           Depth          Recover         Smaller,
-  Struct          and/or         performance     faster
-  matter?         Width          with KD         model
+Qwen3.5-0.8B   ██████████████████████████  752M parameters
+   pruned      ██████████████████          540M parameters   −28% size · 80% of the quality kept
 ```
 
-You can apply **depth pruning** (remove entire layers), **width pruning** (reduce neuron count per layer), or **both sequentially** on the same model. Knowledge distillation is optional but recommended after aggressive pruning.
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### ✂️ Prune
+Cut whole layers (**depth**) or neurons inside each layer (**width**), or both on the same model.
+
+</td>
+<td width="33%" valign="top">
+
+### 🎓 Recover
+Heal the pruned model with built-in **knowledge distillation**. No custom training loop needed.
+
+</td>
+<td width="33%" valign="top">
+
+### 🔍 Inspect
+See how a model treats demographic attributes with **bias visualizations** on internal activations.
+
+</td>
+</tr>
+</table>
+
+Works with Llama, Mistral, Gemma, Qwen and other GLU-based models, on **NVIDIA GPUs, Apple Silicon and CPU**.
+
+> 🍎 **New in 0.5.2: now runs on Mac.** Apple Silicon GPUs (MPS) are picked up automatically, no code changes needed.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["🔍 <b>Analyze</b><br/>which layers matter?"] --> B["✂️ <b>Prune</b><br/>remove the least useful<br/>layers and neurons"]
+    B --> C["🎓 <b>Distill</b><br/>recover the lost<br/>performance"]
+    C --> D["🚀 <b>Deploy</b><br/>smaller, faster,<br/>cheaper model"]
+
+    style A fill:#e8f1ff,stroke:#3b82f6,color:#111
+    style B fill:#ffeaea,stroke:#ef4444,color:#111
+    style C fill:#fff4dc,stroke:#f59e0b,color:#111
+    style D fill:#e6f8ec,stroke:#22c55e,color:#111
+```
+
+### Try it in 30 seconds
+
+```python
+import optipfair as opf
+
+# Remove 20% of the neurons in every MLP layer
+pruned = opf.prune_model(model, pruning_type="MLP_GLU", pruning_percentage=20)
+```
+
+That's it. Want to go further? Remove entire layers and distill the result:
+
+<details>
+<summary><b>Show the full pipeline (analyze → depth → width → distill)</b></summary>
 
 ```python
 import optipfair as opf
@@ -43,43 +96,43 @@ import optipfair as opf
 # 1. Analyze layer importance (returns a Dict[int, float])
 importance = opf.analyze_layer_importance(model, dataloader)
 
-# 2. Dynamically identify the N least important layers
+# 2. Identify the N least important layers
 n_layers_to_remove = 5
 sorted_layers = sorted(importance.items(), key=lambda x: x[1])
 least_important_indices = [idx for idx, score in sorted_layers[:n_layers_to_remove]]
 
-print(f"Targeting layers for removal: {least_important_indices}")
-
-# 3a. Depth Pruning: Remove the identified "passive" layers entirely.
+# 3a. Depth pruning: remove those layers entirely
 model, depth_stats = opf.prune_model(
-    model=model, 
-    pruning_type="DEPTH", 
+    model=model,
+    pruning_type="DEPTH",
     layer_indices=least_important_indices,
-    return_stats=True
+    return_stats=True,
 )
 
-# 3b. Width Pruning: Reduce neuron count in the remaining GLU MLP layers.
+# 3b. Width pruning: reduce neuron count in the remaining GLU MLP layers
 model, width_stats = opf.prune_model(
-    model=model, 
+    model=model,
     pruning_type="MLP_GLU",
-    pruning_percentage=20, 
-    neuron_selection_method="MAW", # "MAW" is the alias for PPM[cite: 8, 53].
-    return_stats=True
+    pruning_percentage=20,
+    neuron_selection_method="MAW",  # "MAW" is the alias for PPM
+    return_stats=True,
 )
 
-# 4. Performance Recovery: Fine-tune the student model using Knowledge Distillation.
+# 4. Recover performance with knowledge distillation
 trained_model, distill_stats = opf.distill_model(
     student_model=model,
     teacher_model=teacher,
     dataloader=train_dataloader,
     epochs=4,
-    alpha=0.6,  # Weight for task-specific loss[cite: 29].
-    beta=0.4,   # Weight for soft label (logits) loss[cite: 30].
+    alpha=0.6,  # Weight for the task loss
+    beta=0.4,   # Weight for the soft-label (logits) loss
     return_stats=True,
 )
 ```
 
-Four functions. One pipeline.
+Four functions. One pipeline. Distillation is optional but recommended after aggressive pruning.
+
+</details>
 
 ---
 
@@ -120,9 +173,10 @@ Best for fine-grained control. Shrinks the internal dimensions of MLP layers whi
 ```python
 model = opf.prune_model(
     model=model,
-    pruning_ratio=0.2,           # Remove 20% of neurons
-    method="PPM",
-    layers_to_prune=[10, 15, 20],
+    pruning_type="MLP_GLU",
+    pruning_percentage=20,           # Remove 20% of neurons
+    neuron_selection_method="PPM",
+    layer_indices=[10, 15, 20],      # Optional: only prune these layers
 )
 ```
 
@@ -138,7 +192,7 @@ Apply depth pruning first to eliminate the weakest layers, then width pruning to
 model = opf.prune_model_depth(model, layer_indices=[21, 20, 9, 8, 17])
 
 # Second pass: slim down the surviving layers
-model = opf.prune_model(model, pruning_ratio=0.15, method="PPM")
+model = opf.prune_model(model, pruning_type="MLP_GLU", pruning_percentage=15)
 
 # Recover with knowledge distillation
 trained_model, stats = opf.distill_model(
