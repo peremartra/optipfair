@@ -33,7 +33,7 @@ from .pruning.utils import (
     get_model_layers,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 # Configure logging
 logging.basicConfig(

@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.5.2] - 2026-11-29
 
 ### ✨ New Features
 
@@ -19,6 +19,8 @@
   `time.perf_counter()`, so asynchronous kernels are included in measured latency.
 - Fixed `optipfair prune --pruning-type DEPTH` crashing with `KeyError: 'expansion_rate'`
   before saving the pruned model; the CLI now logs the number of layers removed (#60).
+- `pytest` now only collects `tests/` by default, so example scripts named `*_test.py`
+  (which load gated models and open plot windows) are no longer imported (#62).
 
 ## [0.5.1] - 2026-11-23
 
