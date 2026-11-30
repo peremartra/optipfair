@@ -808,7 +808,7 @@ def prune_model_vocab(
     extra.update(i for i in _config_token_ids(model) if i in valid_ids)
 
     keep_ids = build_keep_set(tokenizer, scores, keep_top_k, extra_buffer_ids=extra)
-    if len(keep_ids) >= num_rows:
+    if len(keep_ids) >= len(tokenizer):
         logger.warning(
             f"[vocab_prune] keep set ({len(keep_ids)}) covers the whole vocabulary "
             f"({num_rows} rows); model left unchanged."
