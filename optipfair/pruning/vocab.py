@@ -58,7 +58,14 @@ logger = logging.getLogger(__name__)
 _BYTE_FALLBACK_TOKENS = ["<0x{:02X}>".format(b) for b in range(256)]
 
 # Config fields holding token ids that must be remapped to the new id space.
-_TOKEN_ID_CONFIG_FIELDS = ("bos_token_id", "eos_token_id", "pad_token_id")
+_TOKEN_ID_CONFIG_FIELDS = (
+    "bos_token_id",
+    "eos_token_id",
+    "pad_token_id",
+    "forced_bos_token_id",
+    "forced_eos_token_id",
+    "decoder_start_token_id",
+)
 
 # Text fields tried, in order, when a calibration row is a dict.
 _TEXT_FIELDS = ("text", "calibration_text", "content")
