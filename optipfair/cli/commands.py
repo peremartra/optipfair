@@ -10,32 +10,12 @@ import logging
 import os
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
-
-from .. import prune_model
+from ..device import DEVICE_ENV_VAR, get_default_dtype, get_device
 from ..pruning.utils import count_parameters, get_vocab_pruning_statistics
 from ..pruning.vocab import TOKEN_SCORING_METHODS, prune_model_vocab, save_vocab_pruned
+from .. import prune_model
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_device_dtype(device, dtype):
-    """Resolve the CLI's 'auto' device/dtype choices to concrete values."""
-    if device == 'auto':
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
-
-    if dtype == 'auto':
-        if 'cuda' in device and torch.cuda.is_available():
-            if torch.cuda.get_device_capability()[0] >= 8:  # Ampere or newer
-                return device, torch.bfloat16
-            return device, torch.float16
-        return device, torch.float32
-
-    dtype_map = {
-        'float32': torch.float32,
-        'float16': torch.float16,
-        'bfloat16': torch.bfloat16,
-    }
-    return device, dtype_map[dtype]
 
 
 def _load_calibration_data(path, split=None):
@@ -75,6 +55,19 @@ def _load_calibration_data(path, split=None):
             return data
         return [line.rstrip('\n') for line in f if line.strip()]
 
+DEVICE_HELP = (
+    "Device to use for computation (auto, cpu, cuda, cuda:0, mps, etc.). "
+    f"'auto' honours ${DEVICE_ENV_VAR}, then picks CUDA, then MPS (Apple Silicon), then CPU."
+)
+
+
+def _resolve_device(device):
+    """Resolve the --device option, reporting unavailable backends as CLI usage errors."""
+    try:
+        return get_device(device)
+    except (RuntimeError, ValueError) as exc:
+        raise click.BadParameter(str(exc), param_hint="'--device'") from exc
+
 @click.group()
 def cli():
     """OptiPFair: A library for structured pruning of large language models."""
@@ -99,7 +92,7 @@ def cli():
 @click.option('--layer-selection-method', default='last', type=click.Choice(['last', 'first', 'custom']), 
               help='Method for selecting layers to remove (DEPTH only).')
 @click.option('--output-path', required=True, help='Path to save the pruned model.')
-@click.option('--device', default='auto', help='Device to use for computation (auto, cpu, cuda, cuda:0, etc.)')
+@click.option('--device', default='auto', help=DEVICE_HELP)
 @click.option('--dtype', default='auto', type=click.Choice(['auto', 'float32', 'float16', 'bfloat16']), 
               help='Data type to load the model with.')
 @click.option('--verbose/--quiet', default=True, help='Whether to show verbose output.')
@@ -169,8 +162,21 @@ def prune(model_path, pruning_type, method, pruning_percentage, expansion_rate,
         depth_pruning_percentage = pruning_percentage
         pruning_percentage = None  # Clear for MLP compatibility
     
-    device, dtype = _resolve_device_dtype(device, dtype)
 
+    # Determine device
+    device = str(_resolve_device(device))
+    
+    # Determine dtype
+    if dtype == 'auto':
+        dtype = get_default_dtype(device)
+    else:
+        dtype_map = {
+            'float32': torch.float32,
+            'float16': torch.float16,
+            'bfloat16': torch.bfloat16,
+        }
+        dtype = dtype_map[dtype]
+    
     logger.info(f"Loading model from {model_path} to {device} with {dtype}")
     
     # Load model and tokenizer
@@ -241,11 +247,15 @@ def prune(model_path, pruning_type, method, pruning_percentage, expansion_rate,
     logger.info(f"Pruned parameters: {stats['pruned_parameters']:,}")
     logger.info(f"Reduction: {stats['reduction']:,} parameters ({stats['percentage_reduction']:.2f}%)")
     
-    if stats['expansion_rate'] is not None:
+    # MLP_GLU and DEPTH pruning return different statistics keys.
+    if stats.get('expansion_rate') is not None:
         logger.info(f"Final expansion rate: {stats['expansion_rate']:.2f}%")
     
-    if 'pruned_layers' in stats and 'total_layers' in stats:
-        logger.info(f"Pruned layers: {stats['pruned_layers']} of {stats['total_layers']}")
+    if 'layers_removed' in stats and 'original_layer_count' in stats:
+        logger.info(
+            f"Removed layers: {stats['layers_removed']} of {stats['original_layer_count']} "
+            f"({stats['final_layer_count']} remaining)"
+        )
     
     # Create output directory if it doesn't exist
     os.makedirs(output_path, exist_ok=True)
@@ -291,7 +301,20 @@ def prune_vocab(model_path, calibration_data, split, text_field, keep_top_k,
 
     dataset = _load_calibration_data(calibration_data, split)
 
-    device, dtype = _resolve_device_dtype(device, dtype)
+    # Determine device
+    device = str(_resolve_device(device))
+    
+    # Determine dtype
+    if dtype == 'auto':
+        dtype = get_default_dtype(device)
+    else:
+        dtype_map = {
+            'float32': torch.float32,
+            'float16': torch.float16,
+            'bfloat16': torch.bfloat16,
+        }
+        dtype = dtype_map[dtype]
+        
     logger.info(f"Loading model from {model_path} to {device} with {dtype}")
     try:
         model = AutoModelForCausalLM.from_pretrained(
@@ -341,15 +364,14 @@ def prune_vocab(model_path, calibration_data, split, text_field, keep_top_k,
 
 @cli.command()
 @click.option('--model-path', required=True, help='Path or identifier of the model to analyze.')
-@click.option('--device', default='auto', help='Device to use for computation (auto, cpu, cuda, cuda:0, etc.)')
+@click.option('--device', default='auto', help=DEVICE_HELP)
 def analyze(model_path, device):
     """Analyze a model's architecture and parameter distribution."""
     # Configure logging
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     
     # Determine device
-    if device == 'auto':
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    device = str(_resolve_device(device))
     
     logger.info(f"Loading model from {model_path} to {device}")
     
