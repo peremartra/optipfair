@@ -62,3 +62,10 @@ CLAUDE.md
 
 # Visualization test output
 visualization_test_output/
+
+# macOS
+.DS_Store
+
+# Virtual environments
+.venv/
+venv*/
