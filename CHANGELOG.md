@@ -1,3 +1,13 @@
+## [0.5.3] - 2026-12-28
+
+### 🔧 Bug Fixes
+
+- Removed `logging.basicConfig()` from `optipfair/__init__.py` so importing `optipfair`
+  no longer configures the root logger or overrides downstream application logging setups
+  (#64).
+- As a result, `optipfair`'s own CLI (`optipfair prune --quiet` and `optipfair analyze`)
+  now applies its intended log level and message format cleanly.
+
 ## [0.5.2] - 2026-11-29
 
 ### ✨ New Features
