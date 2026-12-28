@@ -5,7 +5,6 @@ This library implements various pruning techniques for transformer-based languag
 with a focus on maintaining model performance while reducing parameter count.
 """
 
-import logging
 from typing import Optional, Union, Dict, Any
 from transformers import PreTrainedModel
 
@@ -33,14 +32,7 @@ from .pruning.utils import (
     get_model_layers,
 )
 
-__version__ = "0.5.2"
-
-# Configure logging
-logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
-)
-logger = logging.getLogger(__name__)
+__version__ = "0.5.3"
 
 def prune_model(
     model: PreTrainedModel,
